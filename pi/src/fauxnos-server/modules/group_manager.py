@@ -250,6 +250,26 @@ class SnapcastGroupManager:
         return [cid for cid in members
                 if cid != client_id and self.return_client_to_home(cid)]
 
+    @staticmethod
+    def spotify_device_names(groups: List[Dict[str, Any]], names: Dict[str, str]) -> Dict[str, str]:
+        """Spotify Connect name per client: the host of a multi-room group
+        shows as "Kitchen +2", everyone else keeps their own name.
+
+        `names` maps client id → display name. The host is parsed from the
+        group stream `source_<host>_<source>`.
+        """
+        out = dict(names)
+        for group in groups:
+            members = [c.get("id") for c in group.get("clients", [])
+                       if c.get("connected") and c.get("id")]
+            parts = (group.get("stream_id") or "").split("_", 2)
+            if len(members) < 2 or len(parts) != 3 or parts[0] != "source":
+                continue
+            host = parts[1]
+            if host in out and host in members:
+                out[host] = f"{names[host]} +{len(members) - 1}"
+        return out
+
     # ── Reconcile ─────────────────────────────────────────────────────────
 
     def reconcile_stream_assignments(self, groups: Optional[List[Dict[str, Any]]] = None) -> bool:

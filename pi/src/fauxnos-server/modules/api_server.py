@@ -4411,10 +4411,56 @@ rm -- "$0"
 
     # ── Server runner ──────────────────────────────────────────────────────────
 
+    def _sync_spotify_group_names(self):
+        """Rename a grouped host's Spotify Connect device to "Kitchen +1",
+        and back to "Kitchen" when the group disbands.
+
+        go-librespot only reads device_name at start, so a rename means a
+        restart. That would cut off music mid-song, so a go-librespot that is
+        playing keeps its old name until it pauses or stops.
+        """
+        from .group_manager import SnapcastGroupManager
+        clients = self.config_manager.list_clients()
+        groups = SnapcastGroupManager(config_manager=self.config_manager).get_groups()
+        if not groups:
+            return  # snapcast down: don't flip every name back
+        wanted = SnapcastGroupManager.spotify_device_names(groups, {c.id: c.name for c in clients})
+        base = Path(self.config_manager.server_config['server']['paths']['go_librespot_config_base']).expanduser()
+        for client in clients:
+            path = base / client.id / "config.yml"
+            name = wanted[client.id]
+            try:
+                if f'device_name: "{name}"\n' in path.read_text(encoding="utf-8"):
+                    continue
+            except OSError:
+                continue  # not deployed on this box
+            try:
+                st = http_requests.get(f"http://localhost:{client.server_port}/status", timeout=2).json()
+                if not st.get("paused", True) and not st.get("stopped", True):
+                    continue  # playing: retry on a later pass
+            except (http_requests.RequestException, ValueError):
+                pass  # unreachable: a restart can only help
+            path.write_text(self.config_manager.generate_go_librespot_config(client, name), encoding="utf-8")
+            subprocess.run(["systemctl", "--user", "restart", f"go-librespot-{client.id}.service"],
+                           check=False, capture_output=True, timeout=15)
+            self.log(f"Spotify Connect name for {client.id} → '{name}'", "SUCCESS")
+
+    def _spotify_group_names_loop(self):
+        # ponytail: 10s poll, not event hooks — joins/leaves come from many paths
+        # (UI, voice, source switches, snapcast pruning). Hook them if lag matters.
+        while True:
+            try:
+                self._sync_spotify_group_names()
+            except Exception as e:
+                self.log(f"Spotify group name sync failed: {e}", "ERROR")
+            time.sleep(10)
+
     def run(self, host: str = '0.0.0.0', port: int = 8080, debug: bool = False):
         self.log(f"Starting Fauxnos API Server on {host}:{port}")
         if self.test_mode:
             self.log("Running in TEST MODE", "WARNING")
+        else:
+            threading.Thread(target=self._spotify_group_names_loop, daemon=True).start()
         app.run(host=host, port=port, debug=debug)
 
 
