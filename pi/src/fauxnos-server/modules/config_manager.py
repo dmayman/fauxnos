@@ -421,8 +421,11 @@ class ConfigManager:
 
         raise Exception("No available client IDs (maximum reached)")
 
-    def generate_go_librespot_config(self, client: ClientConfig) -> str:
-        """Generate go-librespot configuration for a client"""
+    def generate_go_librespot_config(self, client: ClientConfig, device_name: Optional[str] = None) -> str:
+        """Generate go-librespot configuration for a client.
+
+        `device_name` overrides client.name (a grouped host shows as "Kitchen +1").
+        """
         fifo_base = os.path.expanduser(self.server_config['server']['paths']['fifo_base'])
         fifo_path = f"{fifo_base}/spotify_{client.id}"
 
@@ -444,7 +447,7 @@ class ConfigManager:
         # contract matches fauxnos's UI scale. (initial_volume is also
         # interpreted in that range.)
         config = {
-            'device_name': client.name,
+            'device_name': device_name or client.name,
             'initial_volume': 50,
             'volume_steps': 100,
             'external_volume': True,
@@ -473,7 +476,16 @@ class ConfigManager:
                 else:
                     yaml_lines.append(f"{key}: {value}")
 
-        return "\n".join(yaml_lines)
+        # Keep the Spotify login after the phone disconnects, so the room's
+        # /player/play API can start playback alone (Siri shortcuts).
+        yaml_lines += [
+            "credentials:",
+            "  type: zeroconf",
+            "  zeroconf:",
+            "    persist_credentials: true",
+        ]
+
+        return "\n".join(yaml_lines) + "\n"
 
     def generate_snapserver_sources(self) -> List[str]:
         """Generate snapserver source configurations (Spotify per client)

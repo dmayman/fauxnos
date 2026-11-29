@@ -66,6 +66,17 @@ def main():
 
     print("✅ leave_group_on_source_change: all cases pass")
 
+    # Spotify Connect names: grouped host gets "+N", offline members don't count.
+    names = {"fauxnos000": "Living Room", "fauxnos001": "Kitchen", "fauxnos002": "Office"}
+    group = FakeGM("source_fauxnos001_spotify").group
+    assert SnapcastGroupManager.spotify_device_names([group], names) == \
+        {"fauxnos000": "Living Room", "fauxnos001": "Kitchen +2", "fauxnos002": "Office"}
+    group["clients"][2]["connected"] = False
+    assert SnapcastGroupManager.spotify_device_names([group], names)["fauxnos001"] == "Kitchen +1"
+    group["clients"][0]["connected"] = False
+    assert SnapcastGroupManager.spotify_device_names([group], names) == names  # disbanded
+    print("✅ spotify_device_names: all cases pass")
+
 
 if __name__ == "__main__":
     main()
